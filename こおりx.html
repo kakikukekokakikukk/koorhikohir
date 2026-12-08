@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>角氷 ― 深夜のバー</title>
+<meta name="claude:search" content="深夜のバーカウンターで、お客さんの注文を受けてボトルを選び、ブロック氷をナイフで切って完璧な角氷を作る3Dゲーム。線を引いて氷を切り、回転させて面をそろえる。時間をかけると氷が溶け、角のきれいさ・溶け具合・大きさでお客さんに評価される。バーテンダーシミュレーター、アイスカービングゲーム。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 深夜のオーセンティックバー。静かで、琥珀色で、緊張感のある手仕事。
+   IDEA: バーカウンター越しの一杯。UIはコースターと伝票のように控えめに。
+   PICTURE: 3Dのバー全体がそのまま画面。氷・ボトル・客が主役。
+   COLOUR and TYPE: 漆黒の茶 #110b08、琥珀 #e2a85c、氷の青 #bfe4ff。見出しはしっぽり明朝、本文は Zen角ゴシック。
+   LAYOUT: 全画面3D、上に伝票、下に指示、右（スマホは下）に氷の計器。 */
+:root{color-scheme:dark;--bg:#110b08;--ink:#f3e9dc;--dim:#b9a892;--amber:#e2a85c;--ice:#bfe4ff;--panel:rgba(20,13,9,.82);--line:rgba(226,168,92,.28)}
+:root[data-theme=light]{color-scheme:dark}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.55 "Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none}
+button{font:inherit;color:inherit;cursor:pointer;border:1px solid var(--line);background:rgba(255,255,255,.04);border-radius:10px;min-height:44px;padding:0 14px}
+button:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+button:hover{background:rgba(226,168,92,.14)}
+.hide{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app" style="position:fixed;inset:0"></div>
+
+<style>
+#top{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:12px max(14px,env(safe-area-inset-left));pointer-events:none}
+.chip{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 14px;backdrop-filter:blur(6px);font-size:14px;color:var(--dim)}
+.chip b{color:var(--ink);font-weight:700}
+#ticket{max-width:300px}
+#ticket .t{font-family:"Shippori Mincho",serif;font-size:19px;color:var(--ink);line-height:1.3}
+#ticket .s{font-size:13px}
+#bubble{position:fixed;max-width:min(320px,80vw);background:#f6efe4;color:#2a1c12;border-radius:16px;padding:14px 16px;font-size:16px;line-height:1.6;box-shadow:0 10px 30px rgba(0,0,0,.5);transform:translate(-50%,-100%);pointer-events:auto}
+#bubble:after{content:"";position:absolute;left:50%;bottom:-9px;margin-left:-9px;border:9px solid transparent;border-bottom:0;border-top-color:#f6efe4}
+#bubble .who{font-size:12px;color:#8a6a4a;margin-bottom:2px}
+#bubble button{margin-top:10px;background:#2a1c12;color:#f6efe4;border:0;width:100%}
+#msg{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 16px;font-size:14px;color:var(--dim);text-align:center;max-width:min(680px,92vw);pointer-events:none;transition:opacity .3s}
+#msg b{color:var(--amber)}
+#tip{position:fixed;pointer-events:none;background:#f6efe4;color:#2a1c12;border-radius:8px;padding:6px 10px;font-size:13px;transform:translate(-50%,-130%);white-space:nowrap}
+</style>
+<div id="top">
+  <div id="ticket" class="chip hide"></div>
+  <div class="chip" id="stat">第1夜 · <b id="cnum">客 0/5</b> · チップ <b id="tips">¥0</b></div>
+</div>
+<div id="bubble" class="hide"><div class="who" id="bwho"></div><div id="btext"></div><button id="bok">かしこまりました</button></div>
+<div id="msg" class="hide"></div>
+<div id="tip" class="hide"></div>
+
+<style>
+#cut{position:fixed;right:max(14px,env(safe-area-inset-right));top:50%;transform:translateY(-50%);width:230px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;backdrop-filter:blur(8px);display:grid;gap:10px}
+#cut .clock{font:800 40px/1 "Shippori Mincho",serif;font-variant-numeric:tabular-nums;color:var(--ice);letter-spacing:.02em}
+#cut .lbl{font-size:12px;color:var(--dim);display:flex;justify-content:space-between}
+.gauge{height:8px;border-radius:5px;background:rgba(255,255,255,.08);overflow:hidden}
+.gauge i{display:block;height:100%;width:0;background:linear-gradient(90deg,#9fd6ff,#ffd36e,#ff6b4a);background-size:230px 100%;border-radius:5px}
+#cut .size{font-size:14px;line-height:1.5}
+#cut .size b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.rot{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.rot button{padding:0;font-size:18px}
+.tg{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.tg button{font-size:13px;padding:0 6px}
+.tg button.on{background:rgba(191,228,255,.16);border-color:var(--ice);color:var(--ice)}
+#serve{background:var(--amber);color:#1c1108;border:0;font-weight:700;font-size:16px;min-height:50px}
+#serve:hover{background:#f0bb74}
+@media(max-width:700px){
+  #cut{top:auto;bottom:max(10px,env(safe-area-inset-bottom));right:10px;left:10px;width:auto;transform:none;grid-template-columns:auto 1fr;gap:8px 12px;padding:10px 12px}
+  #cut .clock{font-size:30px}
+  #cut .rot,#cut .tg,#serve{grid-column:1/-1}
+  #cut .help{display:none}
+  #msg{bottom:auto;top:64px;font-size:13px}
+}
+</style>
+<div id="cut" class="hide">
+  <div>
+    <div class="lbl"><span>経過</span><span id="meltTxt">溶け 0%</span></div>
+    <div class="clock" id="clock">0:00.0</div>
+    <div class="gauge" style="margin-top:6px"><i id="melt"></i></div>
+  </div>
+  <div class="size">目標 <b id="tgt">5.0cm 角</b><br>いま <b id="dims">–</b></div>
+  <div class="rot" aria-label="氷を回す">
+    <button id="rL" title="左へ90°（←）">←</button><button id="rU" title="上へ90°（↑）">↑</button><button id="rD" title="下へ90°（↓）">↓</button><button id="rR" title="右へ90°（→）">→</button><button id="rZ" title="ひねる90°（Q）">⟳</button>
+  </div>
+  <div class="tg"><button id="snap" title="Shiftキーでも可">まっすぐ切る</button><button id="view" title="Vキー">真上から見る</button></div>
+  <button id="serve">グラスに入れて出す</button>
+  <div class="help lbl" style="display:block;line-height:1.6">氷をなぞると切れ目が入る<br>外を横ドラッグ＝回転<br>外を縦スライド＝面を変える<br>面をダブルクリックで正面へ</div>
+</div>
+
+<style>
+.ov{position:fixed;inset:0;display:grid;place-items:center;padding:20px;background:radial-gradient(ellipse at 50% 40%,rgba(17,11,8,.55),rgba(8,5,3,.92));z-index:5}
+.card{width:min(520px,100%);background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:clamp(22px,4vw,34px);backdrop-filter:blur(10px)}
+.card h1{font:800 clamp(38px,8vw,52px)/1.05 "Shippori Mincho",serif;margin:0 0 6px;letter-spacing:.04em}
+.card h1 small{display:block;font-size:15px;color:var(--amber);letter-spacing:.2em;margin-top:8px;font-weight:600}
+.card h2{font:800 30px/1.1 "Shippori Mincho",serif;margin:0 0 10px}
+.card p{color:var(--dim);margin:10px 0}
+.card ol{color:var(--dim);padding-left:1.3em;margin:12px 0 18px;font-size:15px}
+.card ol b{color:var(--ink)}
+.big{width:100%;background:var(--amber);color:#1c1108;border:0;font-weight:700;font-size:17px;min-height:52px;margin-top:8px}
+.big:hover{background:#f0bb74}
+.stars{font-size:34px;letter-spacing:.08em;color:var(--amber)}
+.stars s{text-decoration:none;color:rgba(255,255,255,.15)}
+.row{display:grid;grid-template-columns:7.5em 1fr 2.6em;align-items:center;gap:10px;font-size:14px;margin:8px 0}
+.row .gauge{height:10px}.row .gauge i{background:var(--ice)}
+.row span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.quote{font-family:"Shippori Mincho",serif;font-size:18px;color:var(--ink);border-left:3px solid var(--amber);padding-left:12px;margin:14px 0}
+.tot{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid var(--line);padding-top:12px;margin-top:12px;font-size:15px;color:var(--dim)}
+.tot b{font:800 28px "Shippori Mincho",serif;color:var(--ink)}
+</style>
+<div id="title" class="ov"><div class="card">
+  <h1>角氷<small>深夜のバーで、氷を切る</small></h1>
+  <p>今夜のお客様は5人。注文を聞いてボトルを選び、ブロック氷から完璧な角氷を切り出してください。</p>
+  <ol>
+    <li><b>注文を聞く</b> → 棚から正しいお酒を選ぶ</li>
+    <li>氷を<b>スーッとなぞる</b>と切れ目が入り、指を離すと刃が最後まで通って切れる（小さい側が落ちる）</li>
+    <li>氷の外を<b>横ドラッグで回転</b>、<b>縦スライドで面を変える</b>。<b>面をダブルクリック</b>でその面を正面に向ける</li>
+    <li>氷は約1分で目に見えて溶ける。<b>角のきれいさ・溶けてなさ・大きさ</b>で評価</li>
+  </ol>
+  <button class="big" id="start">開店する</button>
+  <p id="best" style="font-size:13px;text-align:center;margin-bottom:0"></p>
+</div></div>
+
+<div id="result" class="ov hide" style="background:rgba(8,5,3,.35)"><div class="card">
+  <div class="stars" id="rstars"></div>
+  <div class="quote" id="rquote"></div>
+  <div class="row"><span>角のきれいさ</span><div class="gauge"><i id="g1"></i></div><span id="v1"></span></div>
+  <div class="row"><span>溶けてなさ</span><div class="gauge"><i id="g2"></i></div><span id="v2"></span></div>
+  <div class="row"><span>大きさ</span><div class="gauge"><i id="g3"></i></div><span id="v3"></span></div>
+  <p id="rnote" style="font-size:13px"></p>
+  <div class="tot"><span>総合 <b id="rtot"></b></span><span>チップ <b id="rtip"></b></span></div>
+  <button class="big" id="next">次のお客様へ</button>
+</div></div>
+
+<div id="end" class="ov hide"><div class="card">
+  <h2>閉店</h2>
+  <p id="esum"></p>
+  <div class="tot" style="border:0;padding:0"><span>平均 <b id="eavg"></b></span><span>チップ合計 <b id="etip"></b></span></div>
+  <div class="quote" id="erank"></div>
+  <button class="big" id="again">もう一晩、店に立つ</button>
+</div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const V3=THREE.Vector3;
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+const rand=(a,b)=>a+Math.random()*(b-a);
+const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
+
+/* ---------- renderer / scene ---------- */
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.outputEncoding=THREE.sRGBEncoding;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=.9;
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+$('app').appendChild(renderer.domElement);
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x0a0604);
+scene.fog=new THREE.Fog(0x0a0604,3.5,9);
+const camera=new THREE.PerspectiveCamera(40,innerWidth/innerHeight,0.02,30);
+
+(function env(){
+  const s=new THREE.Scene();s.background=new THREE.Color(0x140d08);
+  const g=new THREE.BoxGeometry(1,1,1);
+  const add=(c,i,p,sc)=>{const m=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:new THREE.Color(c).multiplyScalar(i)}));m.position.set(...p);m.scale.set(...sc);s.add(m)};
+  add(0xffd6a0,3.5,[0,5,0],[3,.2,3]);add(0xffa860,1.5,[-5,1.5,1],[.2,2,4]);add(0x9cc4ff,.9,[5,2,-1],[.2,2,3]);
+  add(0xffc890,1.2,[0,1.5,5],[7,1,.2]);add(0x3a2414,1,[0,-3,0],[10,.2,10]);
+  const pm=new THREE.PMREMGenerator(renderer);scene.environment=pm.fromScene(s,0.03).texture;
+})();
+
+/* ---------- textures ---------- */
+function canvasTex(w,h,draw,rep){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.anisotropy=8;if(rep){t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(...rep)}return t}
+function wood(base,dark,rep,lines=240){return canvasTex(1024,512,(g,w,h)=>{g.fillStyle=base;g.fillRect(0,0,w,h);for(let i=0;i<lines;i++){g.strokeStyle=`rgba(${dark},${Math.random()*.22})`;g.lineWidth=Math.random()*2.5+.4;let y=Math.random()*h;g.beginPath();g.moveTo(0,y);for(let x=0;x<=w;x+=24){g.lineTo(x,y+Math.sin(x*.006+i*1.7)*5+(Math.random()-.5)*1.5)}g.stroke()}},rep)}
+const blobTex=canvasTex(128,128,(g)=>{const r=g.createRadialGradient(64,64,4,64,64,62);r.addColorStop(0,'rgba(0,0,0,.75)');r.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=r;g.fillRect(0,0,128,128)});
+const mistTex=canvasTex(64,64,(g)=>{const r=g.createRadialGradient(32,32,2,32,32,30);r.addColorStop(0,'rgba(255,255,255,.5)');r.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=r;g.fillRect(0,0,64,64)});
+
+/* ---------- materials ---------- */
+const M={
+  top:new THREE.MeshPhysicalMaterial({map:wood('#3a1f10','15,6,2',[3,1]),roughness:.32,clearcoat:.9,clearcoatRoughness:.12}),
+  panel:new THREE.MeshStandardMaterial({map:wood('#24130a','8,3,1',[4,1],120),roughness:.6}),
+  floor:new THREE.MeshStandardMaterial({map:wood('#1d120b','5,2,1',[6,6],160),roughness:.7}),
+  wall:new THREE.MeshStandardMaterial({color:0x1b120d,roughness:.9}),
+  board:new THREE.MeshStandardMaterial({map:wood('#8c6a46','70,40,18',[1,1],110),roughness:.75}),
+  brass:new THREE.MeshStandardMaterial({color:0xb98a4a,metalness:1,roughness:.3}),
+  black:new THREE.MeshStandardMaterial({color:0x111111,roughness:.5}),
+  mirror:new THREE.MeshStandardMaterial({color:0x2a2622,metalness:1,roughness:.12}),
+  leather:new THREE.MeshStandardMaterial({color:0x3a1712,roughness:.55}),
+};
+const iceMat=new THREE.MeshPhysicalMaterial({color:0xffffff,roughness:.04,metalness:0,transmission:1,thickness:.025,ior:1.31,side:THREE.DoubleSide,clearcoat:.6,clearcoatRoughness:.05,specularIntensity:.8,envMapIntensity:1.9,attenuationColor:new THREE.Color(0xdcf0ff),attenuationDistance:.5});
+const edgeMat=new THREE.LineBasicMaterial({color:0xf0faff,transparent:true,opacity:.55});const edgeBackMat=new THREE.LineBasicMaterial({color:0xd8efff,transparent:true,opacity:.3,depthTest:false,depthWrite:false});
+const cutPrevMat=new THREE.MeshBasicMaterial({color:0xff5a3c,transparent:true,opacity:.35,depthWrite:false});
+
+/* ---------- room ---------- */
+function box(w,h,d,mat,x,y,z,cast=false,recv=true){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);m.castShadow=cast;m.receiveShadow=recv;scene.add(m);return m}
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(12,12),M.floor);floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
+box(4.4,.05,.76,M.top,0,.975,0,true);
+box(4.4,.95,.06,M.panel,0,.475,-.34);
+box(4.4,.04,.04,M.brass,0,.12,-.42);
+box(12,3,.1,M.wall,0,1.5,-2.6);box(.1,3,6,M.wall,-3.2,1.5,0);box(.1,3,6,M.wall,3.2,1.5,0);
+// back bar
+box(4.4,.95,.42,M.panel,0,.475,1.62);box(4.4,.03,.44,M.top,0,.965,1.62);
+box(4.4,1.6,.04,M.mirror,0,1.8,1.86,false,false);
+box(4.4,3,.1,M.wall,0,1.5,1.95);
+const shelfY=[1.24,1.6,1.96];
+for(const y of shelfY){box(2.6,.025,.24,M.top,0,y,1.74,true);
+  const led=box(2.6,.008,.01,new THREE.MeshBasicMaterial({color:0xffc080}),0,y-.016,1.63);
+  const pl=new THREE.PointLight(0xffa860,.6,1.4,2);pl.position.set(0,y-.03,1.66);scene.add(pl);}
+// stools
+for(const x of [-1.1,0,1.1]){const st=new THREE.Group();const seat=new THREE.Mesh(new THREE.CylinderGeometry(.19,.19,.07,28),M.leather);seat.position.y=.75;seat.castShadow=true;const pole=new THREE.Mesh(new THREE.CylinderGeometry(.025,.025,.72,12),M.brass);pole.position.y=.37;const base=new THREE.Mesh(new THREE.CylinderGeometry(.2,.22,.03,24),M.brass);base.position.y=.015;st.add(seat,pole,base);st.position.set(x,0,-.78);scene.add(st)}
+// pendant lamps
+for(const x of [-1.25,0,1.25]){const cord=new THREE.Mesh(new THREE.CylinderGeometry(.004,.004,.9,6),M.black);cord.position.set(x,2.55,-.05);scene.add(cord);
+  const shade=new THREE.Mesh(new THREE.ConeGeometry(.15,.16,32,1,true),new THREE.MeshStandardMaterial({color:0x8a5a2a,metalness:.9,roughness:.35,side:THREE.DoubleSide}));shade.position.set(x,2.04,-.05);scene.add(shade);
+  const bulb=new THREE.Mesh(new THREE.SphereGeometry(.035,16,12),new THREE.MeshBasicMaterial({color:0xffd9a0}));bulb.position.set(x,1.98,-.05);scene.add(bulb);
+  const pl=new THREE.PointLight(0xffb066,.8,3.2,1.6);pl.position.set(x,1.95,-.05);scene.add(pl);}
+// wall sconces
+for(const x of [-2,2]){const s=new THREE.Mesh(new THREE.SphereGeometry(.06,16,12),new THREE.MeshBasicMaterial({color:0xffc888}));s.position.set(x,1.8,-2.5);scene.add(s);const pl=new THREE.PointLight(0xff9a50,.5,2.5,2);pl.position.set(x,1.8,-2.35);scene.add(pl)}
+scene.add(new THREE.HemisphereLight(0xffe0bc,0x1a100a,.1));
+const spot=new THREE.SpotLight(0xffe9cf,1.5,4,.42,.65,1);spot.position.set(.35,2.35,.55);spot.target.position.set(0,1,.15);spot.castShadow=true;spot.shadow.mapSize.set(1024,1024);spot.shadow.bias=-.0004;spot.shadow.radius=4;scene.add(spot,spot.target);
+const faceLight=new THREE.PointLight(0xffd2a0,.5,1.6,2);faceLight.position.set(0,1.65,-.25);scene.add(faceLight);
+// cutting board + coaster
+box(.34,.02,.24,M.board,0,1.01,.15,true);
+const coaster=new THREE.Mesh(new THREE.CylinderGeometry(.055,.055,.004,32),new THREE.MeshStandardMaterial({color:0xe9dcc4,roughness:.9}));coaster.position.set(0,1.002,-.22);scene.add(coaster);
+
+/* ---------- liquors / bottles ---------- */
+const LIQ=[
+ {k:'whisky',cat:'ウイスキー',name:'琥珀 12年',liq:0x9a4e14,tint:0xe8d0b0,shape:'box',label:'#efe2c8',ink:'#3b2410',op:.6},
+ {k:'bourbon',cat:'バーボン',name:'OLD RIDGE',liq:0xa8551a,tint:0xf0d8b8,shape:'std',label:'#1d1d1d',ink:'#e2b562',op:.6},
+ {k:'gin',cat:'ジン',name:'SAKURA DRY',liq:0xdfe8ee,tint:0xd8f0ff,shape:'tall',label:'#f3d4dc',ink:'#5a2236',op:.12},
+ {k:'rum',cat:'ダークラム',name:'CARIBE NOIR',liq:0x5a2508,tint:0xc9a27a,shape:'std',label:'#2b1a3a',ink:'#f0c97a',op:.7},
+ {k:'vodka',cat:'ウォッカ',name:'NORD',liq:0xe8eef2,tint:0xf2f8ff,shape:'tall',label:'#f4f6f8',ink:'#1d3c66',op:.1},
+ {k:'brandy',cat:'ブランデー',name:'MAISON VSOP',liq:0x7d3410,tint:0xe0c098,shape:'squat',label:'#5a1a1a',ink:'#f2d38c',op:.65},
+ {k:'shochu',cat:'芋焼酎',name:'薩摩の月',liq:0xeeeadc,tint:0x6a7a4a,shape:'std',label:'#f2ead6',ink:'#1a1a1a',op:.12},
+];
+function labelTex(L){return canvasTex(256,320,(g,w,h)=>{g.fillStyle=L.label;g.fillRect(0,0,w,h);g.strokeStyle=L.ink;g.globalAlpha=.6;g.lineWidth=3;g.strokeRect(12,12,w-24,h-24);g.globalAlpha=1;g.fillStyle=L.ink;g.textAlign='center';g.font='600 30px "Shippori Mincho",serif';g.fillText(L.cat,w/2,92);g.font='800 '+(L.name.length>8?30:40)+'px "Shippori Mincho",serif';wrapText(g,L.name,w/2,170,w-40,44);g.font='14px sans-serif';g.globalAlpha=.7;g.fillText('EST. 1987 · 700ml',w/2,272)})}
+function wrapText(g,t,x,y,mw,lh){const ws=t.split(' ');let line='',yy=y;for(const wd of ws){const tt=line?line+' '+wd:wd;if(g.measureText(tt).width>mw&&line){g.fillText(line,x,yy);line=wd;yy+=lh}else line=tt}g.fillText(line,x,yy)}
+function profile(sh){const P=(x,y)=>new THREE.Vector2(x,y);
+  if(sh==='tall')return{r:.036,body:.2,pts:[P(0,0),P(.034,0),P(.036,.004),P(.036,.2),P(.03,.235),P(.013,.25),P(.012,.33),P(.0135,.335),P(0,.335)]};
+  if(sh==='squat')return{r:.052,body:.12,pts:[P(0,0),P(.05,0),P(.052,.006),P(.054,.06),P(.05,.12),P(.025,.16),P(.013,.17),P(.012,.24),P(0,.24)]};
+  return{r:.042,body:.17,pts:[P(0,0),P(.04,0),P(.042,.004),P(.042,.17),P(.034,.205),P(.015,.225),P(.014,.29),P(.0155,.296),P(0,.296)]};}
+function makeBottle(L){
+  const g=new THREE.Group();
+  const glassM=new THREE.MeshPhysicalMaterial({color:L.tint,roughness:.05,metalness:0,transparent:true,opacity:.42,clearcoat:1,envMapIntensity:1.6,depthWrite:false});
+  const liqM=new THREE.MeshPhysicalMaterial({color:L.liq,roughness:.12,transparent:L.op<.3,opacity:L.op<.3?.35:1});
+  let labelY,top;
+  if(L.shape==='box'){
+    const b=new THREE.Mesh(new THREE.BoxGeometry(.08,.18,.06),glassM);b.position.y=.09;
+    const l=new THREE.Mesh(new THREE.BoxGeometry(.074,.13,.054),liqM);l.position.y=.07;
+    const n=new THREE.Mesh(new THREE.CylinderGeometry(.014,.016,.09,20),glassM);n.position.y=.225;
+    const cap=new THREE.Mesh(new THREE.CylinderGeometry(.018,.018,.03,20),M.black);cap.position.y=.28;
+    const lab=new THREE.Mesh(new THREE.PlaneGeometry(.066,.08),new THREE.MeshStandardMaterial({map:labelTex(L),roughness:.7}));lab.position.set(0,.085,-.0306);lab.rotation.y=Math.PI;
+    g.add(l,b,n,cap,lab);top=.29;
+  }else{
+    const pr=profile(L.shape);
+    const b=new THREE.Mesh(new THREE.LatheGeometry(pr.pts,40),glassM);
+    const inner=pr.pts.filter(p=>p.y<=pr.body*.85).map(p=>new THREE.Vector2(p.x*.9,p.y+.002));inner.push(new THREE.Vector2(pr.r*.9,pr.body*.85),new THREE.Vector2(0,pr.body*.85));
+    const l=new THREE.Mesh(new THREE.LatheGeometry(inner,40),liqM);
+    const ph=pr.pts[pr.pts.length-1].y;
+    const cap=new THREE.Mesh(new THREE.CylinderGeometry(.0165,.0165,.03,20),L.k==='gin'?M.brass:M.black);cap.position.y=ph+.01;
+    const lab=new THREE.Mesh(new THREE.CylinderGeometry(pr.r+.001,pr.r+.001,pr.body*.5,32,1,true,Math.PI-1,2),new THREE.MeshStandardMaterial({map:labelTex(L),roughness:.7}));lab.position.y=pr.body*.48;
+    g.add(l,b,cap,lab);top=ph+.02;
+  }
+  g.traverse(o=>{if(o.isMesh)o.castShadow=true});
+  g.userData={L,top};return g;
+}
+const bottles=[];
+LIQ.forEach((L,i)=>{const b=makeBottle(L);b.position.set((i-3)*.2,shelfY[0]+.0125,1.74);scene.add(b);bottles.push(b)});
+// decorative bottles
+const deco=[0x3a5a2a,0x6a2a1a,0x1a2a4a,0x8a6a2a,0x2a1a10,0x5a5a5a,0x7a3a1a,0x1a3a2a,0x4a1a2a];
+for(let s=1;s<3;s++)for(let i=0;i<11;i++){const L={k:'d',cat:'',name:'',liq:deco[(i+s*3)%deco.length],tint:0xb0a090,shape:['std','tall','squat','box'][(i*7+s)%4],label:['#d8c8a8','#222','#e8e0d0','#5a1a1a'][(i+s)%4],ink:'#333',op:.8};const b=makeBottle(L);b.children.forEach(c=>{if(c.material&&c.material.map)c.material.color.setScalar(.55)});b.position.set((i-5)*.22+rand(-.02,.02),shelfY[s]+.0125,1.75+rand(-.02,.02));b.rotation.y=rand(-.3,.3);b.scale.setScalar(.92);scene.add(b)}
+
+/* ---------- glass ---------- */
+const glassG=new THREE.Group();scene.add(glassG);glassG.visible=false;
+{const P=(x,y)=>new THREE.Vector2(x,y);
+ const gm=new THREE.Mesh(new THREE.LatheGeometry([P(0,0),P(.044,0),P(.047,.003),P(.0475,.092),P(.0445,.093),P(.0425,.013),P(0,.013)],48),new THREE.MeshPhysicalMaterial({color:0xffffff,roughness:.02,metalness:0,transparent:true,opacity:.18,clearcoat:1,envMapIntensity:2.2,depthWrite:false,side:THREE.DoubleSide}));
+ gm.renderOrder=3;glassG.add(gm);}
+const liqGeo=new THREE.CylinderGeometry(.0418,.0418,1,40);liqGeo.translate(0,.5,0);
+const liquid=new THREE.Mesh(liqGeo,new THREE.MeshPhysicalMaterial({color:0x9a4e14,roughness:.05,transparent:true,opacity:.6,depthWrite:false}));liquid.position.y=.013;liquid.scale.y=.0001;liquid.renderOrder=2;glassG.add(liquid);
+const stream=new THREE.Mesh(new THREE.CylinderGeometry(.0028,.0022,1,10),new THREE.MeshPhysicalMaterial({color:0x9a4e14,transparent:true,opacity:.7,roughness:.05}));stream.visible=false;scene.add(stream);
+
+/* ---------- customer ---------- */
+const faceCanvas=document.createElement('canvas');faceCanvas.width=faceCanvas.height=256;
+const faceTexture=new THREE.CanvasTexture(faceCanvas);faceTexture.encoding=THREE.sRGBEncoding;
+function drawFace(mood){const g=faceCanvas.getContext('2d');g.clearRect(0,0,256,256);g.strokeStyle='#2a1810';g.fillStyle='#2a1810';g.lineCap='round';g.lineWidth=7;
+  const ey=118;
+  if(mood>=2){for(const x of[92,164]){g.beginPath();g.arc(x,ey+6,15,Math.PI*1.1,Math.PI*1.9);g.stroke()}}
+  else for(const x of[92,164]){g.beginPath();g.ellipse(x,ey,8,mood<=-2?6:11,0,0,Math.PI*2);g.fill()}
+  g.lineWidth=6;const bt=mood<=-1?(mood<=-2?14:7):(mood>=1?-4:0);
+  g.beginPath();g.moveTo(74,ey-30-bt*.2);g.lineTo(110,ey-30+bt);g.stroke();g.beginPath();g.moveTo(182,ey-30-bt*.2);g.lineTo(146,ey-30+bt);g.stroke();
+  g.lineWidth=6;g.beginPath();const c=mood*11;g.moveTo(104,178);g.quadraticCurveTo(128,178+c,152,178);g.stroke();
+  if(mood>=1){g.fillStyle='rgba(230,90,80,.28)';g.beginPath();g.ellipse(70,158,16,9,0,0,7);g.ellipse(186,158,16,9,0,0,7);g.fill()}
+  faceTexture.needsUpdate=true}
+const cust=new THREE.Group();scene.add(cust);cust.position.set(-3,0,-.76);
+function capsule(a,b,r,mat){const d=new V3().subVectors(b,a);const m=new THREE.Mesh(new THREE.CapsuleGeometry(r,d.length(),6,12),mat);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(new V3(0,1,0),d.normalize());m.castShadow=true;return m}
+function buildCustomer(o){
+  while(cust.children.length)cust.remove(cust.children[0]);
+  const skin=new THREE.MeshStandardMaterial({color:o.skin,roughness:.6});
+  const cloth=new THREE.MeshStandardMaterial({color:o.cloth,roughness:.8});
+  const hair=new THREE.MeshStandardMaterial({color:o.hair,roughness:.55});
+  const torso=new THREE.Mesh(new THREE.CylinderGeometry(.15,.18,.5,24),cloth);torso.position.y=1.03;torso.castShadow=true;
+  const sh=new THREE.Mesh(new THREE.SphereGeometry(.2,24,12),cloth);sh.scale.set(1,.38,.68);sh.position.y=1.27;
+  const neck=new THREE.Mesh(new THREE.CylinderGeometry(.04,.045,.08,12),skin);neck.position.y=1.33;
+  const head=new THREE.Mesh(new THREE.SphereGeometry(.105,32,24),skin);head.position.y=1.45;head.scale.set(1,1.1,1);head.castShadow=true;
+  const face=new THREE.Mesh(new THREE.SphereGeometry(.1062,32,16,Math.PI/2-1.1,2.2,Math.PI*.22,Math.PI*.56),new THREE.MeshStandardMaterial({map:faceTexture,transparent:true,roughness:.7}));face.position.y=1.45;face.scale.set(1,1.1,1);
+  const hr=new THREE.Mesh(new THREE.SphereGeometry(.114,32,16,0,Math.PI*2,0,Math.PI*.5),hair);hr.position.set(0,1.47,-.012);hr.rotation.x=-.32;hr.scale.set(1,1.12,1.03);
+  cust.add(torso,sh,neck,head,face,hr);
+  if(o.long){const lh=new THREE.Mesh(new THREE.CylinderGeometry(.112,.13,.24,24,1,true,Math.PI*.58,Math.PI*.84),hair);lh.position.set(0,1.37,-.02);cust.add(lh)}
+  for(const s of[-1,1]){const A=new V3(s*.19,1.26,0),B=new V3(s*.17,1.06,.2),C=new V3(s*.07,1.035,.43);cust.add(capsule(A,B,.045,cloth),capsule(B,C,.04,cloth));const hd=new THREE.Mesh(new THREE.SphereGeometry(.035,16,12),skin);hd.position.copy(C);cust.add(hd)}
+  drawFace(0);
+}
+
+/* ---------- polyhedron (convex, in cm) ---------- */
+const EPS=1e-7,tv=new V3(),tv2=new V3();
+function newell(vs){const n=new V3();for(let i=0;i<vs.length;i++){const a=vs[i],b=vs[(i+1)%vs.length];n.x+=(a.y-b.y)*(a.z+b.z);n.y+=(a.z-b.z)*(a.x+b.x);n.z+=(a.x-b.x)*(a.y+b.y)}return n}
+function face(vs){const n=newell(vs);const ar=n.length()/2;return{v:vs,n:n.normalize(),a:ar}}
+function makeBox(x,y,z){x/=2;y/=2;z/=2;const p=(a,b,c)=>new V3(a,b,c);return[
+  face([p(x,-y,-z),p(x,y,-z),p(x,y,z),p(x,-y,z)]),face([p(-x,-y,z),p(-x,y,z),p(-x,y,-z),p(-x,-y,-z)]),
+  face([p(-x,y,z),p(x,y,z),p(x,y,-z),p(-x,y,-z)]),face([p(-x,-y,-z),p(x,-y,-z),p(x,-y,z),p(-x,-y,z)]),
+  face([p(-x,-y,z),p(x,-y,z),p(x,y,z),p(-x,y,z)]),face([p(-x,y,-z),p(x,y,-z),p(x,-y,-z),p(-x,-y,-z)])]}
+function split(F,n,d){const neg=[],pos=[],cut=[];
+  for(const f of F){const vs=f.v,k=vs.length,s=vs.map(p=>n.dot(p)-d);const A=[],B=[];
+    for(let i=0;i<k;i++){const p=vs[i],q=vs[(i+1)%k],sp=s[i],sq=s[(i+1)%k];
+      if(sp<=1e-6)A.push(p);if(sp>=-1e-6)B.push(p);if(Math.abs(sp)<=1e-6)cut.push(p);
+      if((sp<-1e-6&&sq>1e-6)||(sp>1e-6&&sq<-1e-6)){const r=p.clone().lerp(q,sp/(sp-sq));A.push(r);B.push(r);cut.push(r)}}
+    if(A.length>=3){const f2=face(A);if(f2.a>1e-6){f2.n.copy(f.n);neg.push(f2)}}
+    if(B.length>=3){const f2=face(B);if(f2.a>1e-6){f2.n.copy(f.n);pos.push(f2)}}}
+  const u=[];for(const p of cut)if(!u.some(q=>q.distanceToSquared(p)<1e-8))u.push(p);
+  if(u.length>=3){const c=new V3();u.forEach(p=>c.add(p));c.divideScalar(u.length);
+    const a=Math.abs(n.x)<.9?new V3(1,0,0):new V3(0,1,0);const U=a.sub(n.clone().multiplyScalar(a.dot(n))).normalize();const W=new V3().crossVectors(n,U);
+    u.sort((p,q)=>Math.atan2(tv.subVectors(p,c).dot(W),tv.dot(U))-Math.atan2(tv2.subVectors(q,c).dot(W),tv2.dot(U)));
+    const cn=face(u.slice());cn.n.copy(n);neg.push(cn);const cp=face(u.slice().reverse());cp.n.copy(n).negate();pos.push(cp)}
+  return{neg,pos}}
+function volCen(F){let V=0;const C=new V3();for(const f of F){const a=f.v[0];for(let i=1;i<f.v.length-1;i++){const b=f.v[i],c=f.v[i+1];const v=a.dot(tv.crossVectors(b,c))/6;V+=v;C.addScaledVector(tv.copy(a).add(b).add(c),v/4)}}if(V>1e-9)C.divideScalar(V);return{V,C}}
+function shift(F,c){return F.map(f=>({v:f.v.map(p=>p.clone().sub(c)),n:f.n.clone(),a:f.a}))}
+function verts(F){const u=[];for(const f of F)for(const p of f.v)if(!u.some(q=>q.distanceToSquared(p)<1e-8))u.push(p);return u}
+function toGeo(F){const pos=[],nor=[],map=[];F.forEach((f,fi)=>{for(let i=1;i<f.v.length-1;i++){for(const p of[f.v[0],f.v[i],f.v[i+1]]){pos.push(p.x,p.y,p.z);nor.push(f.n.x,f.n.y,f.n.z)}map.push(fi)}});
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));g.computeBoundingSphere();g.userData.map=map;return g}
+function toEdges(F){const pos=[];for(const f of F)for(let i=0;i<f.v.length;i++){const a=f.v[i],b=f.v[(i+1)%f.v.length];pos.push(a.x,a.y,a.z,b.x,b.y,b.z)}const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));return g}
+function analyze(F){
+  const {V}=volCen(F);const vs=verts(F);const tot=F.reduce((s,f)=>s+f.a,0);
+  const cand=F.filter(f=>f.a>tot*.025).sort((a,b)=>b.a-a.a).slice(0,14);
+  let best=null;
+  const tryFrame=(e1,e2)=>{const e3=new V3().crossVectors(e1,e2);const lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];const E=[e1,e2,e3];
+    for(const p of vs)for(let k=0;k<3;k++){const d=p.dot(E[k]);lo[k]=Math.min(lo[k],d);hi[k]=Math.max(hi[k],d)}
+    const D=[0,1,2].map(k=>hi[k]-lo[k]);const fill=V/(D[0]*D[1]*D[2]);if(!best||fill>best.fill)best={fill,D,E,lo}};
+  for(let i=0;i<cand.length;i++)for(let j=i+1;j<cand.length;j++){const a=cand[i].n,b=cand[j].n;if(Math.abs(a.dot(b))<.35){const e2=b.clone().addScaledVector(a,-b.dot(a)).normalize();tryFrame(a.clone(),e2)}}
+  if(!best)tryFrame(new V3(1,0,0),new V3(0,1,0));
+  const sd=best.D.slice().sort((a,b)=>a-b);
+  return{V,fill:Math.min(1,best.fill),D:best.D,aspect:sd[0]/sd[2],mean:(sd[0]+sd[1]+sd[2])/3,max:sd[2],E:best.E,lo:best.lo,faces:F.length}}
+
+/* ---------- ice objects ---------- */
+const iceG=new THREE.Group();scene.add(iceG);iceG.visible=false;
+const iceMesh=new THREE.Mesh(new THREE.BufferGeometry(),iceMat);iceMesh.castShadow=false;iceMesh.receiveShadow=true;iceG.add(iceMesh);
+const iceEdges=new THREE.LineSegments(new THREE.BufferGeometry(),edgeMat);const iceEdgesBack=new THREE.LineSegments(iceEdges.geometry,edgeBackMat);iceEdgesBack.renderOrder=8;iceG.add(iceEdges,iceEdgesBack);
+const prev=new THREE.Mesh(new THREE.BufferGeometry(),cutPrevMat);prev.renderOrder=5;iceG.add(prev);
+const blob=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({map:blobTex,transparent:true,depthWrite:false,opacity:.5}));blob.rotation.x=-Math.PI/2;scene.add(blob);blob.visible=false;
+const puddle=new THREE.Mesh(new THREE.CircleGeometry(1,40),new THREE.MeshPhysicalMaterial({color:0xd8ecff,transparent:true,opacity:.28,roughness:.02,clearcoat:1,envMapIntensity:2.5,depthWrite:false}));puddle.rotation.x=-Math.PI/2;scene.add(puddle);puddle.visible=false;
+const mist=[];for(let i=0;i<26;i++){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:mistTex,transparent:true,depthWrite:false,opacity:0}));s.userData={life:rand(0,2)};scene.add(s);mist.push(s)}
+const chips=[];
+let F=[],iceQ=new THREE.Quaternion(),ana=null;
+function setIce(nF){F=nF;iceMesh.geometry.dispose();iceMesh.geometry=toGeo(F);iceEdges.geometry.dispose();iceEdges.geometry=toEdges(F);iceEdgesBack.geometry=iceEdges.geometry;ana=analyze(F)}
+function newChunk(){
+  let P=makeBox(rand(8.6,9.6),rand(8.2,9.2),rand(8.6,9.8));
+  for(let i=0;i<6;i++){const n=new V3(rand(-1,1),rand(-1,1),rand(-1,1)).normalize();let mx=-1e9;for(const p of verts(P))mx=Math.max(mx,n.dot(p));const r=split(P,n,mx-rand(.5,1.5));if(r.neg.length>=4)P=r.neg}
+  const {C}=volCen(P);return shift(P,C)}
+
+/* ---------- camera views ---------- */
+const VIEWS={
+  bar:{p:new V3(0,1.62,1.1),t:new V3(0,1.3,-.7),w:1.25},
+  shelf:{p:new V3(0,1.42,.72),t:new V3(0,1.37,1.74),w:1.62},
+  cut:{p:new V3(0,1.068,.5),t:new V3(0,1.068,.15),w:.2},
+  top:{p:new V3(0,1.43,.1515),t:new V3(0,1.06,.15),w:.2},
+  pour:{p:new V3(.2,1.22,.46),t:new V3(.2,1.06,.15),w:.34},
+  serve:{p:new V3(0,1.45,.85),t:new V3(0,1.12,-.3),w:.95},
+};
+const cam={p:VIEWS.bar.p.clone(),t:VIEWS.bar.t.clone(),fp:new V3(),ft:new V3(),to:'bar',k:1,dur:1};
+function viewPos(v){const d=v.p.clone().sub(v.t);const dist=d.length();const vis=2*dist*Math.tan(THREE.MathUtils.degToRad(camera.fov/2))*camera.aspect;return v.t.clone().add(d.multiplyScalar(Math.max(1,v.w/vis)))}
+function goView(n,dur=1.2){cam.fp.copy(cam.p);cam.ft.copy(cam.t);cam.to=n;cam.k=0;cam.dur=dur}
+
+/* ---------- audio ---------- */
+let AC=null;function ac(){if(!AC){try{AC=new(window.AudioContext||window.webkitAudioContext)()}catch(e){}}return AC}
+function noise(dur,freq,q,gain,type='bandpass',flat=false){const a=ac();if(!a)return;const n=a.createBuffer(1,Math.floor(a.sampleRate*dur),a.sampleRate);const d=n.getChannelData(0);for(let i=0;i<d.length;i++){const e=flat?Math.min(1,i/2000,(d.length-i)/4000):Math.pow(1-i/d.length,3);d[i]=(Math.random()*2-1)*e}const s=a.createBufferSource();s.buffer=n;const f=a.createBiquadFilter();f.type=type;f.frequency.value=freq;f.Q.value=q;const g=a.createGain();g.gain.value=gain;s.connect(f).connect(g).connect(a.destination);s.start()}
+function tone(freq,dur,gain,type='sine',delay=0){const a=ac();if(!a)return;const o=a.createOscillator(),g=a.createGain();o.type=type;o.frequency.value=freq;const t=a.currentTime+delay;g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.0001,t+dur);o.connect(g).connect(a.destination);o.start(t);o.stop(t+dur)}
+const sfx={crack(){noise(.07,4200,1.2,.25);tone(2600,.08,.03,'triangle')},cut(){noise(.16,3400,.7,.55);noise(.09,300,1,.7,'lowpass');tone(1900,.12,.04,'triangle')},
+  clink(){tone(2350,.7,.12);tone(3580,.45,.06);tone(5100,.25,.03)},
+  pick(){tone(880,.15,.05);tone(1320,.12,.03,'sine',.03)},
+  pour(){noise(1.5,900,.6,.35,'lowpass',true);noise(1.5,2400,2,.08,'bandpass',true)},
+  coin(){tone(1568,.12,.08,'square');tone(2093,.3,.06,'square',.09)},
+  bad(){tone(180,.35,.12,'sawtooth')}};
+
+/* ---------- tweens ---------- */
+const tweens=[];function tween(d,fn){return new Promise(r=>tweens.push({d,t:0,fn,r}))}
+const wait=s=>tween(s,()=>{});
+
+/* ---------- game data ---------- */
+const ORD=[
+ {who:'スーツの男性',liq:'whisky',size:5.5,line:'ウイスキーをロックで。氷は大きめでたのむよ。',skin:0xe0b090,hair:0x1a1410,cloth:0x23262e},
+ {who:'常連のマダム',liq:'brandy',size:5.0,line:'ブランデーをロックでお願い。きれいな氷でね。',skin:0xf0c8a8,hair:0x4a2a1a,cloth:0x6a1a2a,long:1},
+ {who:'作業着のお兄さん',liq:'shochu',size:5.0,line:'芋焼酎、ロックで！仕事終わりの一杯なんすよ。',skin:0xc89870,hair:0x2a2018,cloth:0x3a4a5a},
+ {who:'旅行中の女性',liq:'gin',size:4.5,line:'ジンをロックで。小さめの氷で大丈夫です。',skin:0xf2d0b0,hair:0x8a5a30,cloth:0xc8b090,long:1},
+ {who:'無口な紳士',liq:'bourbon',size:5.5,line:'……バーボン。ロックで。',skin:0xd8a880,hair:0x9a9a9a,cloth:0x3a2a1a},
+ {who:'大学生',liq:'rum',size:4.5,line:'ダークラムのロックって飲めます？氷は小さめで！',skin:0xf0c8a0,hair:0x2a1a10,cloth:0x2a6a5a},
+ {who:'バンドマン',liq:'vodka',size:5.0,line:'ウォッカ、ロックで。キンキンに冷えたやつ。',skin:0xe8b898,hair:0x101010,cloth:0x111111,long:1},
+ {who:'記念日のカップルの片方',liq:'whisky',size:5.0,line:'ウイスキーをロックで。今日は特別な日なんです。',skin:0xeec0a0,hair:0x3a2010,cloth:0x5a3a6a},
+];
+const G={phase:'title',idx:0,list:[],tips:0,scores:[],order:null,chosen:null,t:0,snap:false,shift:false};
+const show=(id,v)=>$(id).classList.toggle('hide',!v);
+function msg(h){const m=$('msg');if(!h){show('msg',false);return}m.innerHTML=h;show('msg',true)}
+function updStat(){$('cnum').textContent=`客 ${Math.min(G.idx+1,5)}/5`;$('tips').textContent='¥'+G.tips.toLocaleString()}
+function ticket(){const o=G.order,L=LIQ.find(l=>l.k===o.liq);$('ticket').innerHTML=`<div class="s">ご注文 · ${o.who}</div><div class="t">${L.cat} ロック</div><div class="s">氷 ${o.size.toFixed(1)}cm 角</div>`;show('ticket',true)}
+
+function startNight(){const s=ORD.slice().sort(()=>Math.random()-.5);G.list=s.slice(0,5);G.idx=0;G.tips=0;G.scores=[];nextCustomer()}
+async function nextCustomer(){
+  G.order=G.list[G.idx];G.chosen=null;updStat();show('ticket',false);
+  buildCustomer(G.order);G.phase='arrive';goView('bar',1.3);msg('');
+  cust.position.x=-2.8;await tween(1.8,e=>{cust.position.x=-2.8*(1-ease(e));cust.position.y=Math.abs(Math.sin(e*Math.PI*5))*.02*(1-e)});
+  G.phase='order';$('bwho').textContent=G.order.who;$('btext').textContent=G.order.line;show('bubble',true);
+}
+$('bok').onclick=()=>{if(G.phase!=='order')return;show('bubble',false);ticket();G.phase='select';goView('shelf',1.4);msg('棚から<b>注文のお酒</b>を選んでください');};
+
+/* ---------- picking bottles ---------- */
+const ray=new THREE.Raycaster(),ndc=new THREE.Vector2();
+function setNdc(x,y){ndc.set(x/innerWidth*2-1,-(y/innerHeight)*2+1);ray.setFromCamera(ndc,camera)}
+function bottleAt(x,y){setNdc(x,y);const h=ray.intersectObjects(bottles,true)[0];if(!h)return null;let o=h.object;while(o&&!bottles.includes(o))o=o.parent;return o}
+let hover=null;
+async function pickBottle(b){
+  G.chosen=b.userData.L;G.phase='picked';show('tip',false);sfx.pick();msg('');
+  const y0=b.position.y;await tween(.5,e=>{b.position.y=y0+Math.sin(e*Math.PI)*.06});
+  startCut();
+}
+
+/* ---------- cutting phase ---------- */
+const home=new V3(0,1.08,.15);
+function startCut(){
+  setIce(newChunk());
+  iceQ=new THREE.Quaternion().setFromEuler(new THREE.Euler(rand(-.08,.08),rand(-.35,.35),rand(-.06,.06)));G.view='cut';$('view').textContent='真上から見る';
+  iceG.quaternion.copy(iceQ);iceG.position.copy(home);iceG.scale.setScalar(.01);iceG.visible=true;blob.visible=true;puddle.visible=true;puddle.scale.setScalar(.001);
+  iceG.parent!==scene&&scene.attach(iceG);
+  prev.visible=false;G.t=0;G.cuts=0;G.phase='cut';goView('cut',1.3);
+  $('tgt').textContent=G.order.size.toFixed(1)+'cm 角';show('cut',true);
+  msg('<b>氷をスーッとなぞる</b>と切れ目が入る ／ 氷の外を<b>横ドラッグで回転・縦スライドで面を変える</b> ／ <b>面をダブルクリック</b>で正面に');
+}
+function meltScale(){return 1-.07*Math.min(1.6,G.t/60)}
+function score(){
+  const s=meltScale(),a=ana,t=G.t,T=G.order.size;
+  const sq=100*Math.pow(clamp((a.fill-.75)/.25),1.5)*Math.pow(a.aspect,3)*(1-.25*clamp((t-10)/60));
+  const melt=t<=10?100:100*clamp(1-(t-10)/70);
+  const edge=a.mean*s,err=Math.abs(edge-T)/T;let size=100*Math.exp(-Math.pow(err/.14,2));const tooBig=a.max*s>6.4;if(tooBig)size*=.3;
+  let tot=.4*sq+.3*melt+.3*size;const wrong=G.chosen.k!==G.order.liq;if(wrong)tot*=.35;
+  return{sq,melt,size,tot,edge,tooBig,wrong}}
+
+function screenToPlane(x,y){setNdc(x,y);const f=camera.getWorldDirection(new V3());const pl=new THREE.Plane().setFromNormalAndCoplanarPoint(f,iceG.position);return ray.ray.intersectPlane(pl,new V3())}
+function cutPlaneLocal(a,b){const P1=screenToPlane(a.x,a.y),P2=screenToPlane(b.x,b.y);if(!P1||!P2||P1.distanceTo(P2)<1e-4)return null;const f=camera.getWorldDirection(new V3());const n=new V3().subVectors(P2,P1).cross(f).normalize();const pl=new THREE.Plane().setFromNormalAndCoplanarPoint(n,P1);iceG.updateMatrixWorld();pl.applyMatrix4(iceG.matrixWorld.clone().invert());return{n:pl.normal.clone(),d:-pl.constant,nW:n}}
+function trySplit(a,b){const p=cutPlaneLocal(a,b);if(!p)return null;const r=split(F,p.n,p.d);if(r.neg.length<4||r.pos.length<4)return null;const vn=volCen(r.neg).V,vp=volCen(r.pos).V;if(vn<.01||vp<.01)return null;const keepNeg=vn>=vp;return{keep:keepNeg?r.neg:r.pos,drop:keepNeg?r.pos:r.neg,dir:keepNeg?1:-1,p}}
+function applyCut(r,dW){
+  G.cuts++;
+  const {C:cd}=volCen(r.drop);const dropF=shift(r.drop,cd);
+  const chip=new THREE.Mesh(toGeo(dropF),iceMat.clone());chip.material.transparent=true;
+  chip.position.copy(iceG.localToWorld(cd.clone()));chip.quaternion.copy(iceG.quaternion);chip.scale.copy(iceG.scale);scene.add(chip);
+  const vel=r.p.nW.clone().multiplyScalar(r.dir*.035);if(dW)vel.addScaledVector(dW,.1);
+  chips.push({m:chip,v:vel,w:new V3(rand(-.8,.8),rand(-.8,.8),rand(-.8,.8)),life:0,r:Math.cbrt(volCen(dropF).V)*.005,slide:.45});
+  const {C}=volCen(r.keep);const off=iceG.localToWorld(C.clone()).sub(iceG.position);
+  setIce(shift(r.keep,C));iceG.position.add(off);
+}
+let slashT=1;const slashM=new THREE.Mesh(new THREE.PlaneGeometry(.3,.3),new THREE.MeshBasicMaterial({color:0xdff2ff,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide}));scene.add(slashM);
+function slash(nW,a,b){const P=screenToPlane((a.x+b.x)/2,(a.y+b.y)/2);slashM.position.copy(P);slashM.quaternion.setFromUnitVectors(new V3(0,0,1),nW);slashT=0}
+let flashTO;function flash(t){msg(t);clearTimeout(flashTO);flashTO=setTimeout(()=>{if(G.phase==='cut')msg('<b>氷をスーッとなぞる</b>と切れ目が入る ／ 氷の外を<b>横ドラッグで回転・縦スライドで面を変える</b> ／ <b>面をダブルクリック</b>で正面に')},1600)}
+function rot(axis,ang){iceQ.premultiply(new THREE.Quaternion().setFromAxisAngle(axis,ang))}
+function camAxes(){camera.updateMatrixWorld();const e=camera.matrixWorld.elements;return{r:new V3(e[0],e[1],e[2]).normalize(),u:new V3(e[4],e[5],e[6]).normalize(),f:camera.getWorldDirection(new V3())}}
+function rot90(k){const A=camAxes(),h=Math.PI/2;if(k==='L')rot(A.u,-h);if(k==='R')rot(A.u,h);if(k==='U')rot(A.r,-h);if(k==='D')rot(A.r,h);if(k==='Z')rot(A.f,h)}
+['L','R','U','D','Z'].forEach(k=>$('r'+k).onclick=()=>G.phase==='cut'&&rot90(k));
+function alignFace(x,y){setNdc(x,y);const h=ray.intersectObject(iceMesh)[0];if(!h)return;const f=F[iceMesh.geometry.userData.map[h.faceIndex]];if(!f)return;
+  const A=camAxes(),toCam=A.f.clone().negate();const nW=f.n.clone().applyQuaternion(iceQ);iceQ.premultiply(new THREE.Quaternion().setFromUnitVectors(nW,toCam));
+  let be=null,bl=0;for(let i=0;i<f.v.length;i++){const e=new V3().subVectors(f.v[(i+1)%f.v.length],f.v[i]);if(e.length()>bl){bl=e.length();be=e}}
+  const eW=be.normalize().applyQuaternion(iceQ);eW.addScaledVector(toCam,-eW.dot(toCam)).normalize();
+  let ang=Math.atan2(toCam.dot(new V3().crossVectors(eW,A.r)),eW.dot(A.r));ang-=Math.round(ang/(Math.PI/2))*(Math.PI/2);rot(toCam,ang);sfx.pick()}
+function toggleView(){if(G.phase!=='cut')return;G.view=G.view==='top'?'cut':'top';goView(G.view,.5);$('view').textContent=G.view==='top'?'正面から見る':'真上から見る'}
+$('view').onclick=toggleView;
+$('snap').onclick=()=>{G.snap=!G.snap;$('snap').classList.toggle('on',G.snap)};
+addEventListener('keydown',e=>{if(G.phase!=='cut')return;if(e.key==='v'||e.key==='V'){toggleView();return}const m={ArrowLeft:'L',ArrowRight:'R',ArrowUp:'U',ArrowDown:'D',q:'Z',Q:'Z',e:'Z',E:'Z'}[e.key];if(m){e.preventDefault();rot90(m)}});
+
+/* ---------- knife ---------- */
+const knife=new THREE.Group(),knifeIn=new THREE.Group();knife.add(knifeIn);scene.add(knife);knife.visible=false;
+{const steel=new THREE.MeshStandardMaterial({color:0xdfe4e8,metalness:1,roughness:.16});
+ const bl=new THREE.Shape();bl.moveTo(0,0);bl.lineTo(.13,0);bl.quadraticCurveTo(.16,.004,.165,.03);bl.lineTo(0,.03);bl.lineTo(0,0);
+ const bg=new THREE.ExtrudeGeometry(bl,{depth:.0012,bevelEnabled:false});bg.translate(-.06,0,-.0006);
+ const blade=new THREE.Mesh(bg,steel);
+ const edge=new THREE.Mesh(new THREE.BoxGeometry(.165,.0015,.0004),new THREE.MeshBasicMaterial({color:0xffffff}));edge.position.set(.0225,.0008,0);
+ const hd=new THREE.Mesh(new THREE.BoxGeometry(.1,.022,.016),new THREE.MeshStandardMaterial({map:wood('#2a160b','10,4,1',[1,1],60),roughness:.5}));hd.position.set(-.11,.017,0);
+ const fer=new THREE.Mesh(new THREE.BoxGeometry(.012,.026,.018),M.brass);fer.position.set(-.06,.017,0);
+ knifeIn.add(blade,edge,hd,fer);knifeIn.rotation.x=.5;knifeIn.scale.setScalar(.78);knife.traverse(o=>{if(o.isMesh)o.castShadow=true});}
+const kn={pt:new V3(),dir:new V3(1,0,0),want:false};
+function iceHit(x,y){setNdc(x,y);return ray.intersectObject(iceMesh)[0]||null}
+function aimKnife(x,y,dx,dy){
+  const h=iceHit(x,y);const p=h?h.point:screenToPlane(x,y);if(!p){kn.want=false;return}
+  kn.pt.copy(p);kn.want=true;
+  if(dx!==undefined&&Math.hypot(dx,dy)>2){const A=camAxes();const d=A.r.clone().multiplyScalar(dx).addScaledVector(A.u,-dy).normalize();kn.dir.lerp(d,.5).normalize()}
+}
+function updateKnife(dt){
+  knife.visible=false;return;
+  const f=camera.getWorldDirection(new V3());const d=kn.dir.clone().addScaledVector(f,-kn.dir.dot(f)).normalize();const y=f.clone().negate();const z=new V3().crossVectors(d,y);
+  const q=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(d,y,z));
+  knife.quaternion.slerp(q,Math.min(1,dt*20));knife.position.lerp(kn.pt,Math.min(1,dt*30));
+}
+
+/* ---------- pointer input ---------- */
+const cv=renderer.domElement;
+const ptrs=new Map();let drag=null,lastTap=0,finishing=null;
+const dc=document.createElement('canvas');dc.style.cssText='position:fixed;inset:0;pointer-events:none';document.body.insertBefore(dc,document.body.children[1]);const dg=dc.getContext('2d');
+let trail=null;
+renderer.localClippingEnabled=true;
+const groove=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial({color:0xf4fbff,transparent:true,opacity:.6,side:THREE.DoubleSide,depthWrite:false,depthTest:false,clippingPlanes:[new THREE.Plane()]}));groove.renderOrder=7;iceG.add(groove);groove.visible=false;
+cutPrevMat.opacity=.22;
+// シャーッという削り音（速度で音量が変わる）
+function scrapeStart(){const a=ac();if(!a)return null;const n=a.createBuffer(1,a.sampleRate*2,a.sampleRate);const d=n.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  const s=a.createBufferSource();s.buffer=n;s.loop=true;const f=a.createBiquadFilter();f.type='bandpass';f.frequency.value=2600;f.Q.value=.9;const f2=a.createBiquadFilter();f2.type='highpass';f2.frequency.value=700;const g=a.createGain();g.gain.value=0;s.connect(f).connect(f2).connect(g).connect(a.destination);s.start();return{s,g,f,a}}
+function scrapeSet(o,v){if(!o)return;o.g.gain.setTargetAtTime(v*.3,o.a.currentTime,.03);o.f.frequency.setTargetAtTime(2000+v*1400,o.a.currentTime,.05)}
+function scrapeStop(o){if(!o)return;o.g.gain.setTargetAtTime(0,o.a.currentTime,.04);setTimeout(()=>{try{o.s.stop()}catch(e){}},300)}
+// なぞった軌跡から切り口を求める（指の進む向きつき）
+function fitStroke(pts){
+  const on=pts.filter(p=>p.on);const P=on.length>=3?on:pts;if(P.length<2)return null;
+  let mx=0,my=0;for(const p of P){mx+=p.x;my+=p.y}mx/=P.length;my/=P.length;
+  let sxx=0,syy=0,sxy=0;for(const p of P){const x=p.x-mx,y=p.y-my;sxx+=x*x;syy+=y*y;sxy+=x*y}
+  let ang=.5*Math.atan2(2*sxy,sxx-syy);const sn=Math.round(ang/(Math.PI/2))*(Math.PI/2);
+  if(G.snap||G.shift||Math.abs(ang-sn)<.045)ang=sn;
+  const f0=pts[0],f1=pts[pts.length-1];if(Math.hypot(f1.x-f0.x,f1.y-f0.y)<20)return null;
+  let c=Math.cos(ang),s=Math.sin(ang);if((f1.x-f0.x)*c+(f1.y-f0.y)*s<0){c=-c;s=-s}
+  return{a:{x:mx-c*150,y:my-s*150},b:{x:mx+c*150,y:my+s*150}}}
+// いまの軌跡で切れ目（断面）を作り、指の位置まで見せる
+function grooveFor(pts){
+  const f=fitStroke(pts);if(!f)return null;const r=trySplit(f.a,f.b);if(!r)return null;
+  const P1=screenToPlane(f.a.x,f.a.y),P2=screenToPlane(f.b.x,f.b.y);if(!P1||!P2)return null;const dW=P2.clone().sub(P1).normalize();
+  const cap=r.keep[r.keep.length-1];iceG.updateMatrixWorld();let smin=1e9,smax=-1e9;
+  for(const v of cap.v){const s=iceG.localToWorld(v.clone()).dot(dW);smin=Math.min(smin,s);smax=Math.max(smax,s)}
+  const last=pts[pts.length-1],Pf=screenToPlane(last.x,last.y);const sf=Pf?Pf.dot(dW):smin;
+  groove.geometry.dispose();groove.geometry=toGeo([cap]);groove.visible=true;
+  prev.geometry.dispose();prev.geometry=toGeo(r.drop);prev.visible=true;
+  return{r,dW,smin,smax,s:Math.max(smin,sf)}}
+function setReveal(g){const pl=groove.material.clippingPlanes[0];pl.normal.copy(g.dW).negate();pl.constant=g.s}
+function updateFinish(dt){const g=finishing;if(!g)return;g.s+=dt*.16;setReveal(g);scrapeSet(g.snd,.7);
+  if(g.s>=g.smax+.001){scrapeStop(g.snd);groove.visible=false;prev.visible=false;finishing=null;applyCut(g.r,g.dW);sfx.crack()}}
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(G.phase==='select'){const b=bottleAt(e.clientX,e.clientY);if(b)pickBottle(b);return}
+  if(G.phase!=='cut'||finishing)return;
+  if(ptrs.size>=2){if(drag&&drag.snd)scrapeStop(drag.snd);drag={mode:'rot2'};prev.visible=false;groove.visible=false;trail=null;return}
+  const now=performance.now();if(e.pointerType!=='mouse'&&now-lastTap<320){alignFace(e.clientX,e.clientY);lastTap=0;drag=null;return}lastTap=now;
+  const onIce=!!iceHit(e.clientX,e.clientY);
+  if(e.button===2||!onIce){drag={mode:'rot',axis:null,acc:0,tx:0,ty:0};cv.style.cursor='grabbing';return}
+  trail={pts:[{x:e.clientX,y:e.clientY,on:true}],fade:0};
+  drag={mode:'knife',snd:scrapeStart(),t:now,g:null};
+});
+cv.addEventListener('pointermove',e=>{
+  const old=ptrs.get(e.pointerId);G.shift=e.shiftKey;
+  if(G.phase==='select'){const b=bottleAt(e.clientX,e.clientY);if(b!==hover){if(hover)hover.position.y=shelfY[0]+.0125;hover=b;if(b)b.position.y=shelfY[0]+.03}cv.style.cursor=b?'pointer':'default';
+    if(b){const t=$('tip');t.textContent=`${b.userData.L.cat} ｜ ${b.userData.L.name}`;t.style.left=e.clientX+'px';t.style.top=e.clientY+'px';show('tip',true)}else show('tip',false);return}
+  if(G.phase!=='cut'){cv.style.cursor='default';return}
+  const dx=old?e.clientX-old.x:0,dy=old?e.clientY-old.y:0;if(old)ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(!drag){cv.style.cursor=iceHit(e.clientX,e.clientY)?'crosshair':'grab';return}
+  if(drag.mode==='rot2'){if(ptrs.size>=2){rot(new V3(0,1,0),dx*.006/ptrs.size)}return}
+  if(drag.mode==='rot'){
+    // 横ドラッグ＝その場で横回転、縦スライド＝面を切り替える（90°倒す）
+    drag.tx+=dx;drag.ty+=dy;
+    if(!drag.axis&&Math.hypot(drag.tx,drag.ty)>8)drag.axis=Math.abs(drag.tx)>=Math.abs(drag.ty)?'yaw':'flip';
+    if(drag.axis==='yaw')rot(new V3(0,1,0),dx*.009);
+    if(drag.axis==='flip'){drag.acc+=dy;if(Math.abs(drag.acc)>55){rot(camAxes().r,Math.sign(drag.acc)*Math.PI/2);sfx.pick();drag.acc=0}}
+    return}
+  if(drag.mode!=='knife')return;
+  const on=!!iceHit(e.clientX,e.clientY);trail.pts.push({x:e.clientX,y:e.clientY,on});
+  const now=performance.now(),dtm=Math.max(8,now-drag.t);drag.t=now;
+  drag.g=grooveFor(trail.pts);
+  if(drag.g){setReveal(drag.g);const inside=drag.g.s<drag.g.smax;scrapeSet(drag.snd,inside?Math.min(1,Math.hypot(dx,dy)/dtm/.9):0)}else{groove.visible=false;prev.visible=false;scrapeSet(drag.snd,0)}
+});
+function endPtr(e){ptrs.delete(e.pointerId);
+  if(drag&&drag.mode==='knife'&&G.phase==='cut'){
+    if(drag.g){finishing=Object.assign(drag.g,{snd:drag.snd})}else{scrapeStop(drag.snd);groove.visible=false;prev.visible=false}
+    if(trail)trail.fade=.001}
+  if(ptrs.size===0){drag=null;if(G.phase==='cut')cv.style.cursor=iceHit(e.clientX,e.clientY)?'crosshair':'grab'}}
+cv.addEventListener('pointerup',endPtr);cv.addEventListener('pointercancel',endPtr);
+cv.addEventListener('dblclick',e=>{if(G.phase==='cut'&&!finishing)alignFace(e.clientX,e.clientY)});
+function drawTrail(dt){const w=innerWidth,h=innerHeight,pr=Math.min(devicePixelRatio,2);if(dc.width!==Math.round(w*pr)){dc.width=w*pr;dc.height=h*pr;dc.style.width=w+'px';dc.style.height=h+'px'}
+  dg.setTransform(pr,0,0,pr,0,0);dg.clearRect(0,0,w,h);if(!trail||G.phase!=='cut')return;
+  if(trail.fade>0){trail.fade+=dt/.45;if(trail.fade>=1){trail=null;return}}
+  const P=trail.pts;if(P.length<2)return;const al=1-trail.fade;
+  dg.lineCap='round';dg.lineJoin='round';dg.shadowColor='rgba(191,228,255,.9)';dg.shadowBlur=10;
+  dg.strokeStyle=`rgba(240,250,255,${.45*al})`;dg.lineWidth=1.8;dg.beginPath();dg.moveTo(P[0].x,P[0].y);
+  for(let i=1;i<P.length-1;i++){const mx=(P[i].x+P[i+1].x)/2,my=(P[i].y+P[i+1].y)/2;dg.quadraticCurveTo(P[i].x,P[i].y,mx,my)}dg.lineTo(P[P.length-1].x,P[P.length-1].y);dg.stroke();dg.shadowBlur=0}
+
+/* ---------- serving ---------- */
+$('serve').onclick=()=>{if(G.phase==='cut'&&!finishing&&!(drag&&drag.mode==='knife'))serve()};
+async function serve(){
+  G.phase='serve';show('cut',false);msg('');prev.visible=false;drag=null;
+  const sc=score();const s=meltScale();
+  const L=G.chosen;
+  glassG.position.set(.2,1.0,.15);glassG.visible=true;liquid.scale.y=.0001;
+  liquid.material.color.set(L.liq);liquid.material.opacity=L.op<.3?.18:.62;stream.material.color.set(L.liq);
+  goView('pour',.9);
+  const E=ana.E,M4=new THREE.Matrix4().makeBasis(E[0],E[1],E[2]).transpose();
+  const endQ=new THREE.Quaternion().setFromAxisAngle(new V3(0,1,0),.35).multiply(new THREE.Quaternion().setFromRotationMatrix(M4));
+  let minY=1e9;for(const p of verts(F))minY=Math.min(minY,p.dot(E[1]));
+  const endP=new V3(.2,1.0+.013-minY*.01*s,.15),p0=iceG.position.clone(),q0=iceG.quaternion.clone();
+  blob.visible=false;
+  await tween(1,e=>{const k=ease(e);iceG.position.lerpVectors(p0,endP,k);iceG.position.y+=Math.sin(k*Math.PI)*.07;iceG.quaternion.slerpQuaternions(q0,endQ,k)});
+  sfx.clink();glassG.attach(iceG);await wait(.25);
+  const bt=makeBottle(L);scene.add(bt);const top=bt.userData.top;
+  const tipAt=th=>new V3(-Math.sin(th)*top,Math.cos(th)*top,0);
+  const place=th=>{bt.rotation.z=th;const tp=tipAt(th);bt.position.set(.2+.012-tp.x,1.125-tp.y,.15)};
+  await tween(.6,e=>place(.4+1.6*ease(e)));
+  sfx.pour();stream.visible=true;
+  await tween(1.5,e=>{const h=.002+.042*e;liquid.scale.y=h;const tip=new V3(.212,1.125,.15),bot=new V3(.2,1.0+.013+h,.15);stream.position.copy(tip).add(bot).multiplyScalar(.5);stream.scale.y=tip.distanceTo(bot);stream.material.opacity=.7*Math.min(1,e*8,(1-e)*8)});
+  stream.visible=false;
+  await tween(.5,e=>place(2-1.6*ease(e)));scene.remove(bt);
+  goView('serve',1.1);
+  const g0=glassG.position.clone(),g1=new V3(0,1.004,-.22);
+  await tween(1.1,e=>glassG.position.lerpVectors(g0,g1,ease(e)));
+  sfx.clink();
+  goView('bar',1);await wait(.6);
+  react(sc);
+}
+function react(sc){
+  const stars=Math.max(1,Math.round(sc.tot/20));
+  const mood=sc.wrong?-2:[0,-2,-1,0,1,2][stars];drawFace(mood);
+  let q;
+  if(sc.wrong){const L=LIQ.find(l=>l.k===G.order.liq);q=`……これ、${G.chosen.cat}だよね？ 頼んだのは${L.cat}なんだけど。`;sfx.bad()}
+  else if(sc.tot>=88)q='……見事な氷だ。角が光ってる。';
+  else{const w=[['sq',sc.sq],['melt',sc.melt],['size',sc.size]].sort((a,b)=>a[1]-b[1])[0][0];
+    if(sc[w]>=75)q='うん、いい一杯だね。';
+    else if(w==='sq')q='氷がちょっといびつだね。味は悪くないけど。';
+    else if(w==='melt')q='ずいぶん待ったよ。氷も溶けて水っぽいな。';
+    else q=sc.tooBig?'氷が大きすぎて、グラスからはみ出してるよ。':(sc.edge<G.order.size?'氷、ちょっと小さくない？':'思ってたより氷が大きいね。');}
+  const tip=[0,0,0,200,500,1000][stars];G.tips+=tip;G.scores.push(sc.tot);updStat();if(tip)sfx.coin();
+  $('rstars').innerHTML='★'.repeat(stars)+'<s>'+'★'.repeat(5-stars)+'</s>';
+  $('rquote').textContent='「'+q+'」';
+  [[sc.sq,1],[sc.melt,2],[sc.size,3]].forEach(([v,i])=>{$('g'+i).style.width=Math.round(v)+'%';$('v'+i).textContent=Math.round(v)});
+  $('rnote').textContent=`仕上がり ${(ana.D[0]*meltScale()).toFixed(1)}×${(ana.D[1]*meltScale()).toFixed(1)}×${(ana.D[2]*meltScale()).toFixed(1)}cm（目標 ${G.order.size.toFixed(1)}cm）· ${G.t.toFixed(1)}秒 · ${G.cuts}回カット`+(sc.wrong?' · お酒違いで大幅減点':'');
+  $('rtot').textContent=Math.round(sc.tot);$('rtip').textContent='¥'+tip.toLocaleString();
+  $('next').textContent=G.idx>=4?'閉店して結果を見る':'次のお客様へ';
+  G.phase='result';setTimeout(()=>show('result',true),500);
+}
+$('next').onclick=async()=>{show('result',false);show('ticket',false);
+  G.phase='leave';
+  await tween(1.4,e=>{const k=ease(e);cust.position.x=2.8*k;glassG.position.x=2.8*k;glassG.visible=e<.35;});
+  glassG.visible=false;glassG.position.x=0;scene.attach(iceG);iceG.visible=false;puddle.visible=false;
+  chips.splice(0).forEach(c=>scene.remove(c.m));
+  G.idx++;if(G.idx>=5)endNight();else nextCustomer()};
+function endNight(){
+  const avg=G.scores.reduce((a,b)=>a+b,0)/G.scores.length;
+  $('eavg').textContent=Math.round(avg);$('etip').textContent='¥'+G.tips.toLocaleString();
+  $('esum').textContent='今夜のお客様5人の評価：'+G.scores.map(s=>Math.round(s)).join(' / ');
+  const rk=avg>=88?'伝説のアイスカーバー':avg>=75?'一流のバーテンダー':avg>=60?'一人前のバーテンダー':avg>=40?'見習いバーテンダー':'皿洗いからやり直し';
+  $('erank').textContent='称号：'+rk;
+  try{const b=+localStorage.getItem('kakugori_best')||0;if(avg>b)localStorage.setItem('kakugori_best',Math.round(avg))}catch(e){}
+  show('end',true);G.phase='end'}
+function showBest(){try{const b=localStorage.getItem('kakugori_best');$('best').textContent=b?`これまでの最高平均：${b}点`:''}catch(e){}}
+showBest();
+$('start').onclick=()=>{ac();show('title',false);startNight()};
+$('again').onclick=()=>{show('end',false);startNight()};
+
+/* ---------- loop ---------- */
+let last=performance.now();
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  for(let i=tweens.length-1;i>=0;i--){const w=tweens[i];w.t+=dt;const e=Math.min(1,w.t/w.d);w.fn(e);if(e>=1){tweens.splice(i,1);w.r()}}
+  // camera
+  if(cam.k<1){cam.k=Math.min(1,cam.k+dt/cam.dur);const e=ease(cam.k),v=VIEWS[cam.to];cam.p.lerpVectors(cam.fp,viewPos(v),e);cam.t.lerpVectors(cam.ft,v.t,e)}else{cam.p.copy(viewPos(VIEWS[cam.to]));cam.t.copy(VIEWS[cam.to].t)}
+  camera.position.copy(cam.p);camera.lookAt(cam.t);
+  if(G.phase==='title'||G.phase==='end'){const a=now*.00006;camera.position.x+=Math.sin(a*3)*.15}
+  // ice in cutting phase
+  if(G.phase==='cut'){
+    G.t+=dt;const s=meltScale(),m=G.t/60;
+    iceG.quaternion.slerp(iceQ,1-Math.exp(-dt*14));iceG.scale.setScalar(.01*s);
+    iceG.position.x+=(home.x-iceG.position.x)*Math.min(1,dt*3);iceG.position.z+=(home.z-iceG.position.z)*Math.min(1,dt*3);
+    let minY=1e9;const q=iceG.quaternion;for(const p of verts(F))minY=Math.min(minY,tv.copy(p).applyQuaternion(q).y);
+    const ty=1.0205-minY*.01*s;iceG.position.y+=(ty-iceG.position.y)*Math.min(1,dt*10);
+    iceMat.roughness=Math.max(.015,.06-.045*clamp(G.t/14));
+    blob.position.set(iceG.position.x,1.0208,iceG.position.z);blob.scale.setScalar(ana.mean*.016*s);
+    puddle.position.set(iceG.position.x+.004,1.0204,iceG.position.z+.003);puddle.scale.setScalar(.004+.055*Math.sqrt(clamp(m,0,1.6)));
+    const mn=Math.floor(G.t/60),sec=(G.t%60).toFixed(1).padStart(4,'0');$('clock').textContent=`${mn}:${sec}`;
+    const mp=clamp(G.t/80);$('melt').style.width=(mp*100)+'%';$('melt').style.backgroundPosition=`${-mp*0}px 0`;$('meltTxt').textContent='溶け '+Math.round(mp*100)+'%';
+    $('clock').style.color=G.t<20?'#bfe4ff':G.t<45?'#ffd36e':'#ff8a6a';
+    $('dims').textContent=`${(ana.D[0]*s).toFixed(1)}×${(ana.D[1]*s).toFixed(1)}×${(ana.D[2]*s).toFixed(1)}cm`;
+    for(const sp of mist){const d=sp.userData;d.life+=dt;if(d.life>2.2){d.life=0;d.o=new V3(rand(-.03,.03),rand(-.01,.03),rand(-.03,.03))}if(!d.o)continue;const k=d.life/2.2;sp.position.copy(iceG.position).add(d.o).add(new V3(d.o.x*k,-k*.03,d.o.z*k));sp.scale.setScalar(.03+k*.05);sp.material.opacity=Math.sin(k*Math.PI)*.22*clamp(1-G.t/25)}
+  }else for(const sp of mist)sp.material.opacity=0;
+  // chips
+  for(let i=chips.length-1;i>=0;i--){const c=chips[i];c.life+=dt;if(c.slide>0){c.slide-=dt}else c.v.y-=9.8*dt*.6;c.m.position.addScaledVector(c.v,dt);
+    const fl=1.0205+c.r;if(c.m.position.y<fl&&Math.abs(c.m.position.x)<.17&&Math.abs(c.m.position.z-.15)<.12){c.m.position.y=fl;c.v.y*=-.25;c.v.x*=.6;c.v.z*=.6;c.w.multiplyScalar(.6)}
+    const w=c.w;c.m.rotation.x+=w.x*dt;c.m.rotation.y+=w.y*dt;c.m.rotation.z+=w.z*dt;
+    if(c.life>2.5){c.m.material.opacity=Math.max(0,1-(c.life-2.5));if(c.life>3.5){scene.remove(c.m);c.m.geometry.dispose();chips.splice(i,1)}}}
+  if(slashT<1){slashT+=dt/.3;slashM.material.opacity=.5*(1-slashT)}else slashM.material.opacity=0;
+  // bubble position
+  if(!$('bubble').classList.contains('hide')){const p=new V3(cust.position.x,1.66,cust.position.z).project(camera);const b=$('bubble');b.style.left=clamp((p.x*.5+.5)*innerWidth,170,innerWidth-170)+'px';b.style.top=Math.max(150,(-p.y*.5+.5)*innerHeight)+'px'}
+  updateFinish(dt);renderer.render(scene,camera);drawTrail(dt);
+  requestAnimationFrame(frame);
+}
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
